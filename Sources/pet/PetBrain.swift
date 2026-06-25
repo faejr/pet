@@ -24,10 +24,11 @@ final class PetBrain {
     /// Exchanges since the last fold, kept so we can summarise them.
     private var recent: [(prompt: String, reply: String)] = []
 
-    /// How many exchanges to let accumulate before proactively folding. Well
-    /// below what the window can hold, so we summarise on our own terms rather
-    /// than waiting for the hard limit to throw.
-    private let foldAfter = 12
+    /// How many exchanges to let accumulate before proactively folding. Kept
+    /// small: a long live transcript lets the model echo its own earlier
+    /// wording and slip into repeating itself, so we fold often to keep only a
+    /// short summary in play rather than the raw back-and-forth.
+    private let foldAfter = 4
 
     init(instructions: String) {
         self.instructions = instructions
@@ -38,7 +39,7 @@ final class PetBrain {
     /// context window fills up.
     func respond(to prompt: String) async throws -> String {
         do {
-            let reply = try await session.respond(to: prompt).content
+            let reply = try await session.respond(to: prompt).content.trimmingCharacters(in: .whitespacesAndNewlines)
             recent.append((prompt, reply))
             await foldIfNeeded()
             return reply
@@ -47,7 +48,7 @@ final class PetBrain {
             // Fold what we have into memory, start fresh, and try once more.
             guard case .exceededContextWindowSize = error else { throw error }
             await fold()
-            let reply = try await session.respond(to: prompt).content
+            let reply = try await session.respond(to: prompt).content.trimmingCharacters(in: .whitespacesAndNewlines)
             recent.append((prompt, reply))
             return reply
         }

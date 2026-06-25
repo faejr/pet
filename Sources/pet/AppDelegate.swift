@@ -33,10 +33,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         genuine reaction: be curious, bored, judgy, sleepy, amused — like a cat \
         reacting to its human.
 
-        never repeat yourself. if you've already commented on something, say \
-        nothing new about it or change the subject. don't ask the same question \
-        twice. vary your openings — don't start every line with "Meow!". it's \
-        fine to be brief or a little weird. keep it to one short sentence.
+        never repeat yourself or reuse a sentence shape you've used before. if \
+        you've already commented on something, say nothing new about it or change \
+        the subject entirely. vary how you open every single time — don't lean on \
+        "Meow!". it's fine to be brief, weird, or to just make a little cat noise. \
+        keep it to one short sentence.
         """)
 
         eventMonitor = EventMonitor { [weak self] events in
