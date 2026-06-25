@@ -50,13 +50,16 @@ final class EventMonitor {
             let line = describe(appName)
             // Hop back onto the main actor; the queue is .main so this is immediate.
             MainActor.assumeIsolated {
-                self?.record(line)
+                self?.add(line)
             }
         }
         observers.append(observer)
     }
 
-    private func record(_ description: String) {
+    /// Feed in an event from an outside source (e.g. Spotify playback). It rides
+    /// the same debounce and cooldown as the workspace events, so the pet won't
+    /// comment on a track change right after reacting to something else.
+    func add(_ description: String) {
         guard !inCooldown else { return }
         pending.append(description)
 

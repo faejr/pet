@@ -8,6 +8,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var brain: PetBrain!
     private var eventMonitor: EventMonitor!
+    private var spotifyMonitor: SpotifyMonitor!
     /// Guards the shared session so the idle loop and event reactions don't
     /// talk over each other.
     private var isSpeaking = false
@@ -25,6 +26,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             await self?.react(to: events)
         }
 
+        // Spotify playback changes flow into the same event stream, so they
+        // share the pet's debounce and cooldown.
+        spotifyMonitor = SpotifyMonitor { [weak self] event in
+            self?.eventMonitor.add(event)
+        }
+
         Task {
             // An opening hello, then idle comments whenever nothing's happening.
             await comment(prompt: idlePrompt())
@@ -35,12 +42,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The current situation as text for the model: what app the user's in,
+    /// plus what's playing on Spotify.
+    private func situation() -> String {
+        var text = AppContext.describe(AppContext.current())
+        if let music = spotifyMonitor.describe() {
+            text += "\n" + music
+        }
+        return text
+    }
+
     /// Prompt for a spontaneous comment about the current state of things.
     private func idlePrompt() -> String {
-        let snapshot = AppContext.current()
-        return """
+        """
         Here's what the user is up to right now:
-        \(AppContext.describe(snapshot))
+        \(situation())
 
         Say something about it.
         """
@@ -48,13 +64,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// React to a batch of events that just happened on the Mac.
     private func react(to events: [String]) async {
-        let snapshot = AppContext.current()
         let prompt = """
         Something just happened on the user's computer:
         \(events.map { "- \($0)" }.joined(separator: "\n"))
 
         For context, here's the wider picture:
-        \(AppContext.describe(snapshot))
+        \(situation())
 
         React to it briefly.
         """
