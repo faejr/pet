@@ -6,7 +6,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// How long to wait between the pet's idle comments.
     private let interval: Duration = .seconds(120)
 
-    private var session: LanguageModelSession!
+    private var brain: PetBrain!
     private var eventMonitor: EventMonitor!
     /// Guards the shared session so the idle loop and event reactions don't
     /// talk over each other.
@@ -15,7 +15,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         tintedArrowCursor(color: .white).set()
 
-        session = LanguageModelSession(instructions: "you are a friendly pet! you hang around in the user's computer and you give thoughts and opinions on what the user is doing! you are a cat, so you can meow if you feel like it. don't offer to help the user, you are a cat! you can't do anything. meow. keep your comments short, one or two sentences.")
+        // Window titles come from the Accessibility API, which needs the user's
+        // permission. Prompt for it up front.
+        AppContext.requestAccessibilityPermission()
+
+        brain = PetBrain(instructions: "you are a friendly pet! you hang around in the user's computer and you give thoughts and opinions on what the user is doing! you are a cat, so you can meow if you feel like it. don't offer to help the user, you are a cat! you can't do anything. meow. keep your comments short, one or two sentences.")
 
         eventMonitor = EventMonitor { [weak self] events in
             await self?.react(to: events)
@@ -64,8 +68,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         defer { isSpeaking = false }
 
         do {
-            let response = try await session.respond(to: prompt)
-            await ToastPanel.show(message: response.content, for: 4.0)
+            let response = try await brain.respond(to: prompt)
+            await ToastPanel.show(message: response, for: 4.0)
         } catch {
             print("Error: \(error)")
         }
