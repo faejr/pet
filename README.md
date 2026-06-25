@@ -1,7 +1,9 @@
 # pet
 
 little pet cat that hangs around near your mouse.
-it will say things about what you are doing
+it will say things about what you are doing.
+
+see pictures here: https://x.com/_annieversary/status/2070176370144010631
 
 ## requirements
 
