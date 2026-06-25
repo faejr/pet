@@ -26,6 +26,10 @@ cp "$BUILD_DIR/$EXEC_NAME" "$CONTENTS/MacOS/$EXEC_NAME"
 # SPM's resource bundle (cat.lottie lives here; the binary looks for it by name).
 cp -R "$BUILD_DIR/${EXEC_NAME}_${EXEC_NAME}.bundle" "$CONTENTS/Resources/"
 
+# App icon (first frame of the cat). Build it if it isn't there yet.
+[ -f Resources/AppIcon.icns ] || ./scripts/make-icon.sh
+cp Resources/AppIcon.icns "$CONTENTS/Resources/AppIcon.icns"
+
 # Embed Lottie.framework and teach the binary to find it under Frameworks/.
 cp -R "$BUILD_DIR/Lottie.framework" "$CONTENTS/Frameworks/"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$CONTENTS/MacOS/$EXEC_NAME" 2>/dev/null || true
@@ -40,6 +44,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key>     <string>$APP_NAME</string>
     <key>CFBundleIdentifier</key>      <string>$BUNDLE_ID</string>
     <key>CFBundleExecutable</key>      <string>$EXEC_NAME</string>
+    <key>CFBundleIconFile</key>        <string>AppIcon</string>
     <key>CFBundlePackageType</key>     <string>APPL</string>
     <key>CFBundleVersion</key>         <string>1</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
