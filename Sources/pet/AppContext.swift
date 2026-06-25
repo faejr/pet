@@ -14,12 +14,14 @@ enum AppContext {
         let workspace = NSWorkspace.shared
 
         let frontmost = workspace.frontmostApplication
-        let focusedApp = frontmost?.localizedName
+        let focusedApp = isUserFacing(frontmost) ? frontmost?.localizedName : nil
 
         // Apps with a regular UI presence that aren't hidden — i.e. ones the
-        // user could plausibly see on screen.
+        // user could plausibly see on screen. System background agents can slip
+        // through the activation-policy filter, so drop those too.
         let visibleApps = workspace.runningApplications
             .filter { $0.activationPolicy == .regular && !$0.isHidden }
+            .filter(isUserFacing)
             .compactMap { $0.localizedName }
             .sorted()
 
@@ -28,6 +30,29 @@ enum AppContext {
             focusedWindowTitle: focusedWindowTitle(of: frontmost),
             visibleApps: visibleApps
         )
+    }
+
+    /// Bundle identifiers of macOS system processes that can pass the
+    /// activation-policy filter but aren't apps the user meaningfully "opened" —
+    /// commenting on them is just noise.
+    private static let systemBundleIDs: Set<String> = [
+        "com.apple.UniversalControl",
+        "com.apple.controlcenter",
+        "com.apple.notificationcenterui",
+        "com.apple.systemuiserver",
+        "com.apple.dock",
+        "com.apple.WindowManager",
+        "com.apple.loginwindow",
+        "com.apple.Spotlight",
+        "com.apple.coreservices.uiagent",
+    ]
+
+    /// Whether an app is something the user would recognise as "what I'm doing",
+    /// as opposed to a background system agent.
+    private static func isUserFacing(_ app: NSRunningApplication?) -> Bool {
+        guard let app else { return false }
+        guard let bundleID = app.bundleIdentifier else { return true }
+        return !systemBundleIDs.contains(bundleID)
     }
 
     /// The title of the focused window of the given app, via the Accessibility
