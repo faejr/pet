@@ -3,20 +3,95 @@ import FoundationModels
 
 @MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
+    /// How long to wait between the pet's idle comments.
+    private let interval: Duration = .seconds(120)
+
+    private var session: LanguageModelSession!
+    private var eventMonitor: EventMonitor!
+    /// Guards the shared session so the idle loop and event reactions don't
+    /// talk over each other.
+    private var isSpeaking = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let question = CommandLine.arguments.count > 1
-            ? CommandLine.arguments.dropFirst().joined(separator: " ")
-            : "Hello, world!"
+        tintedArrowCursor(color: .white).set()
+
+        session = LanguageModelSession(instructions: "you are a friendly pet! you hang around in the user's computer and you give thoughts and opinions on what the user is doing! you are a cat, so you can meow if you feel like it. don't offer to help the user, you are a cat! you can't do anything. meow. keep your comments short, one or two sentences.")
+
+        eventMonitor = EventMonitor { [weak self] events in
+            await self?.react(to: events)
+        }
 
         Task {
-            do {
-                let session = LanguageModelSession(instructions: "you are a friendly pet! you hang around in the user's computer and you give thoughts and opinions on what the user is doing! you are a cat, so you can meow if you feel like it. don't offer to help the user, you are a cat! you can't do anything. meow")
-                let response = try await session.respond(to: question)
-                await ToastPanel.show(message: response.content, for: 2.0)
-            } catch {
-                print("Error: \(error)")
+            // An opening hello, then idle comments whenever nothing's happening.
+            await comment(prompt: idlePrompt())
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                await comment(prompt: idlePrompt())
             }
-            NSApp.terminate(nil)
         }
     }
+
+    /// Prompt for a spontaneous comment about the current state of things.
+    private func idlePrompt() -> String {
+        let snapshot = AppContext.current()
+        return """
+        Here's what the user is up to right now:
+        \(AppContext.describe(snapshot))
+
+        Say something about it.
+        """
+    }
+
+    /// React to a batch of events that just happened on the Mac.
+    private func react(to events: [String]) async {
+        let snapshot = AppContext.current()
+        let prompt = """
+        Something just happened on the user's computer:
+        \(events.map { "- \($0)" }.joined(separator: "\n"))
+
+        For context, here's the wider picture:
+        \(AppContext.describe(snapshot))
+
+        React to it briefly.
+        """
+        await comment(prompt: prompt)
+    }
+
+    /// Have the pet say something, unless it's already mid-comment.
+    private func comment(prompt: String) async {
+        guard !isSpeaking else { return }
+        isSpeaking = true
+        defer { isSpeaking = false }
+
+        do {
+            let response = try await session.respond(to: prompt)
+            await ToastPanel.show(message: response.content, for: 4.0)
+        } catch {
+            print("Error: \(error)")
+        }
+    }
+}
+
+func tintedArrowCursor(color: NSColor) -> NSCursor {
+    let size = NSSize(width: 24, height: 28)
+    let image = NSImage(size: size, flipped: false) { rect in
+        let path = NSBezierPath()
+        // Draw a simple arrow shape
+        path.move(to: NSPoint(x: 1, y: 27))
+        path.line(to: NSPoint(x: 1, y: 1))
+        path.line(to: NSPoint(x: 18, y: 14))
+        path.line(to: NSPoint(x: 9, y: 14))
+        path.line(to: NSPoint(x: 15, y: 26))
+        path.line(to: NSPoint(x: 11, y: 27))
+        path.line(to: NSPoint(x: 6, y: 17))
+        path.close()
+
+        color.setFill()
+        path.fill()
+        NSColor.black.setStroke()
+        path.lineWidth = 1.0
+        path.stroke()
+        return true
+    }
+    return NSCursor(image: image, hotSpot: NSPoint(x: 1, y: 1))
 }

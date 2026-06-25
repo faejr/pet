@@ -5,10 +5,26 @@ import Lottie
 class ToastPanel {
     static func show(message: String, for duration: TimeInterval) async {
         let (panel, animView) = makePanel(message: message)
-        positionPanel(panel, size: panel.frame.size)
+        let size = panel.frame.size
+        positionPanel(panel, size: size)
 
         panel.alphaValue = 0
         panel.orderFrontRegardless()
+
+        // Trail the cursor while the toast is up. It's an accessory app so the
+        // cursor lives in other apps — a global monitor is what sees those moves.
+        let moveMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
+        ) { _ in
+            MainActor.assumeIsolated {
+                positionPanel(panel, size: size)
+            }
+        }
+        defer {
+            if let moveMonitor {
+                NSEvent.removeMonitor(moveMonitor)
+            }
+        }
 
         await loadAnimation(into: animView)
 
@@ -35,14 +51,17 @@ class ToastPanel {
         let gap: CGFloat = 8
         let maxTextWidth: CGFloat = 280
         let font = NSFont.systemFont(ofSize: 16, weight: .medium)
+        let attributedMessage = MessageText.attributed(message, font: font, color: .white)
 
-        let boundingRect = (message as NSString).boundingRect(
-            with: NSSize(width: maxTextWidth, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: font]
-        )
-        let textWidth  = ceil(boundingRect.width)
-        let textHeight = ceil(boundingRect.height)
+        // Build the label up front and let it measure itself, constrained to
+        // maxTextWidth. Asking the text field for its fittingSize wraps and
+        // sizes exactly the way it'll render, so nothing gets clipped.
+        let label = NSTextField(wrappingLabelWithString: "")
+        label.attributedStringValue = attributedMessage
+        label.preferredMaxLayoutWidth = maxTextWidth
+        let textSize = label.fittingSize
+        let textWidth  = ceil(textSize.width)
+        let textHeight = ceil(textSize.height)
 
         let contentWidth  = animSize + gap + textWidth
         let contentHeight = max(animSize, textHeight)
@@ -78,9 +97,6 @@ class ToastPanel {
         )
         bg.addSubview(animView)
 
-        let label = NSTextField(wrappingLabelWithString: message)
-        label.font = font
-        label.textColor = .white
         label.frame = NSRect(
             x: padding + animSize + gap,
             y: padding + (contentHeight - textHeight) / 2,
