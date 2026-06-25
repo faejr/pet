@@ -78,15 +78,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Have the pet say something, unless it's already mid-comment.
     private func comment(prompt: String) async {
-        guard !isSpeaking else { return }
+        guard !isSpeaking else {
+            Log.write("already speaking, skipping comment", category: "Pet")
+            return
+        }
         isSpeaking = true
         defer { isSpeaking = false }
 
         do {
             let response = try await brain.respond(to: prompt)
+            Log.write("said: \(response)", category: "Pet")
             await ToastPanel.show(message: response, for: 4.0)
         } catch {
-            print("Error: \(error)")
+            Log.write("error generating response: \(error)", category: "Pet")
         }
     }
 }

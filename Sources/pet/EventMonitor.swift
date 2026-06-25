@@ -60,7 +60,11 @@ final class EventMonitor {
     /// the same debounce and cooldown as the workspace events, so the pet won't
     /// comment on a track change right after reacting to something else.
     func add(_ description: String) {
-        guard !inCooldown else { return }
+        guard !inCooldown else {
+            Log.write("in cooldown, dropping: \(description)", category: "Events")
+            return
+        }
+        Log.write("recorded: \(description)", category: "Events")
         pending.append(description)
 
         debounceTask?.cancel()
@@ -76,12 +80,14 @@ final class EventMonitor {
         pending = []
         guard !batch.isEmpty else { return }
 
+        Log.write("flushing batch of \(batch.count): \(batch.joined(separator: " | "))", category: "Events")
         inCooldown = true
         Task { [weak self] in
             guard let self else { return }
             await self.onBatch(batch)
             try? await Task.sleep(for: self.cooldown)
             self.inCooldown = false
+            Log.write("cooldown ended", category: "Events")
         }
     }
 }

@@ -43,7 +43,7 @@ final class SpotifyMonitor {
                 self?.handle(state: state, name: name, artist: artist, album: album)
             }
         }
-        print("[Spotify] listening for playback changes")
+        Log.write("listening for playback changes", category: "Spotify")
     }
 
     /// A line about what's playing, for the pet's context. Nil if we know of
@@ -57,7 +57,7 @@ final class SpotifyMonitor {
     }
 
     private func handle(state: String?, name: String?, artist: String?, album: String?) {
-        print("[Spotify] notification: state=\(state ?? "nil"), name=\(name ?? "nil"), artist=\(artist ?? "nil")")
+        Log.write("notification: state=\(state ?? "nil"), name=\(name ?? "nil"), artist=\(artist ?? "nil")", category: "Spotify")
 
         let isPlaying = state == "Playing"
         let previous = nowPlaying
@@ -69,7 +69,7 @@ final class SpotifyMonitor {
                 nowPlaying = nil
                 emit("The user stopped the music on Spotify.")
             } else {
-                print("[Spotify] no track info and nothing was playing; ignoring")
+                Log.write("no track info and nothing was playing; ignoring", category: "Spotify")
             }
             return
         }
@@ -84,13 +84,13 @@ final class SpotifyMonitor {
         if let event = changeEvent(from: previous, name: name, artist: artist, isPlaying: isPlaying) {
             emit(event)
         } else {
-            print("[Spotify] no meaningful change; not notifying the pet")
+            Log.write("no meaningful change; not notifying the pet", category: "Spotify")
         }
     }
 
     /// Hand an event to the pet, logging it on the way out.
     private func emit(_ event: String) {
-        print("[Spotify] event: \(event)")
+        Log.write("event: \(event)", category: "Spotify")
         onEvent(event)
     }
 
