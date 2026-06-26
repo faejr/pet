@@ -3,21 +3,26 @@ import Lottie
 
 @MainActor
 class ToastPanel {
-    static func show(message: String, for duration: TimeInterval) async {
+    /// Show the toast. With no `anchor` it appears by the cursor and trails it;
+    /// with an `anchor` (an element's bottom-centre, in AX top-left global
+    /// coordinates) it pins the cat just under that point and stays put.
+    static func show(message: String, for duration: TimeInterval, anchor: CGPoint? = nil) async {
         let (panel, animView) = makePanel(message: message)
         let size = panel.frame.size
-        positionPanel(panel, size: size)
 
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-
-        // Trail the cursor while the toast is up. It's an accessory app so the
-        // cursor lives in other apps — a global monitor is what sees those moves.
-        let moveMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
-        ) { _ in
-            MainActor.assumeIsolated {
-                positionPanel(panel, size: size)
+        var moveMonitor: Any?
+        if let anchor {
+            positionPanel(panel, size: size, under: anchor)
+        } else {
+            positionPanel(panel, size: size)
+            // Trail the cursor while the toast is up. It's an accessory app so the
+            // cursor lives in other apps — a global monitor is what sees those moves.
+            moveMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
+            ) { _ in
+                MainActor.assumeIsolated {
+                    positionPanel(panel, size: size)
+                }
             }
         }
         defer {
@@ -25,6 +30,9 @@ class ToastPanel {
                 NSEvent.removeMonitor(moveMonitor)
             }
         }
+
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
 
         await loadAnimation(into: animView)
 
@@ -173,6 +181,36 @@ class ToastPanel {
             origin.x = max(origin.x, vis.minX)
             origin.y = min(origin.y, vis.maxY - size.height)
             origin.y = max(origin.y, vis.minY)
+        }
+
+        panel.setFrameOrigin(origin)
+    }
+
+    /// Position the panel so the cat sits just under `anchor`, an element's
+    /// bottom-centre in AX coordinates (global, top-left origin). The cat lives
+    /// at the left of the panel, so we offset by its centre and flip Y into
+    /// AppKit's bottom-left global space.
+    private static func positionPanel(_ panel: NSPanel, size: CGSize, under anchor: CGPoint) {
+        // Distance from the panel's left edge to the cat's centre — matches the
+        // cat's frame in makePanel (outerPad + animSize / 2).
+        let catCenterX: CGFloat = 12 + 56 / 2
+        let gap: CGFloat = 8
+
+        // AX Y grows downward from the top of the primary screen; AppKit Y grows
+        // upward from its bottom. Flip through the primary screen's height.
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let anchorAppKitY = primaryHeight - anchor.y
+
+        var origin = NSPoint(
+            x: anchor.x - catCenterX,
+            y: anchorAppKitY - gap - size.height
+        )
+
+        let anchorPoint = NSPoint(x: anchor.x, y: anchorAppKitY)
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(anchorPoint) }) ?? NSScreen.main {
+            let vis = screen.visibleFrame
+            origin.x = min(max(origin.x, vis.minX), vis.maxX - size.width)
+            origin.y = min(max(origin.y, vis.minY), vis.maxY - size.height)
         }
 
         panel.setFrameOrigin(origin)

@@ -105,6 +105,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         isSpeaking = true
         defer { isSpeaking = false }
 
+        // Now and then, instead of a free-floating comment, the cat fixates on
+        // something specific on screen and pads over to it.
+        if Double.random(in: 0..<1) < 0.3, await commentOnElement() {
+            return
+        }
+
         do {
             let response = try await brain.respond(to: prompt)
             Log.write("said: \(response)", category: "Pet")
@@ -112,6 +118,44 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             Log.write("error generating response: \(error)", category: "Pet")
         }
+    }
+
+    /// Try to react to one specific on-screen element: read the focused app's
+    /// accessibility tree, let the model pick an element, then pin the cat under
+    /// it and comment. Returns false (so the caller falls back to a normal
+    /// comment) if there's nothing to react to.
+    private func commentOnElement() async -> Bool {
+        let elements = AccessibilityTree.fetch(of: NSWorkspace.shared.frontmostApplication)
+        guard !elements.isEmpty else { return false }
+
+        guard let element = await ElementPicker.pick(from: elements) else { return false }
+        Log.write("fixating on \(element.role): \(element.label)", category: "Pet")
+
+        do {
+            let response = try await brain.respond(to: elementPrompt(for: element))
+            Log.write("said: \(response)", category: "Pet")
+            let anchor = CGPoint(x: element.frame.midX, y: element.frame.maxY)
+            await ToastPanel.show(message: response, for: 4.0, anchor: anchor)
+            return true
+        } catch {
+            Log.write("error generating element response: \(error)", category: "Pet")
+            return false
+        }
+    }
+
+    /// Prompt for a comment on one specific thing the cat has spotted on screen.
+    private func elementPrompt(for element: UIElement) -> String {
+        """
+        Your eye lands on one specific thing on the user's screen — a \
+        \(element.role) labelled "\(element.label)".
+
+        For context, here's the wider picture:
+        \(situation())
+
+        React to that one thing with a quick thought or mood — poke at it, judge \
+        it, wonder about it — don't just name it, and don't repeat anything \
+        you've already said.
+        """
     }
 }
 
