@@ -9,12 +9,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var brain: PetBrain!
     private var eventMonitor: EventMonitor!
     private var spotifyMonitor: SpotifyMonitor!
+    /// The menu bar icon, so you can tell the cat's awake and quit it.
+    private var statusItem: NSStatusItem!
     /// Guards the shared session so the idle loop and event reactions don't
     /// talk over each other.
     private var isSpeaking = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         tintedArrowCursor(color: .white).set()
+
+        setUpStatusItem()
 
         // Window titles come from the Accessibility API, which needs the user's
         // permission. Prompt for it up front.
@@ -58,6 +62,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 await comment(prompt: idlePrompt())
             }
         }
+    }
+
+    /// Put a little cat in the menu bar so you can tell the app's running, and
+    /// give it a menu with a quit option.
+    private func setUpStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: "cat.fill", accessibilityDescription: "Pet")
+                ?? NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "Pet")
+            button.image?.isTemplate = true
+        }
+
+        let menu = NSMenu()
+        menu.addItem(
+            withTitle: "Quit",
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        )
+        statusItem.menu = menu
     }
 
     /// The current situation as text for the model: what app the user's in,
