@@ -130,7 +130,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Now and then, instead of a free-floating comment, the cat fixates on
         // something specific on screen and pads over to it.
-        if Double.random(in: 0..<1) < 0.3, await commentOnElement() {
+        if Double.random(in: 0..<1) < 0.5, await commentOnElement() {
             return
         }
 
@@ -143,21 +143,38 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Try to react to one specific on-screen element: read the focused app's
-    /// accessibility tree, let the model pick an element, then pin the cat under
-    /// it and comment. Returns false (so the caller falls back to a normal
-    /// comment) if there's nothing to react to.
+    /// Try to react to something on the user's screen: read the focused window's
+    /// accessibility tree, let the model pick a specific control, then pin the
+    /// cat under it and comment. If there's no interesting control to single out,
+    /// the cat still pads over to the focused window itself rather than trailing
+    /// the cursor. Returns false only when there's no window on screen at all.
     private func commentOnElement() async -> Bool {
-        let elements = AccessibilityTree.fetch(of: NSWorkspace.shared.frontmostApplication)
-        guard !elements.isEmpty else { return false }
+        guard let window = AccessibilityTree.focusedWindow(of: NSWorkspace.shared.frontmostApplication)
+        else { return false }
 
-        guard let element = await ElementPicker.pick(from: elements) else { return false }
-        Log.write("fixating on \(element.role): \(element.label)", category: "Pet")
+        let elements = AccessibilityTree.fetch(in: window)
+        let element = await ElementPicker.pick(from: elements)
+
+        // Point at and talk about a specific control if we found one; otherwise
+        // fall back to the window as a whole (its top edge) so the cat is still
+        // gesturing at something real on screen.
+        let anchor: CGPoint
+        let prompt: String
+        if let element {
+            Log.write("fixating on \(element.role): \(element.label)", category: "Pet")
+            anchor = CGPoint(x: element.frame.midX, y: element.frame.maxY)
+            prompt = elementPrompt(for: element)
+        } else if let frame = AccessibilityTree.frame(of: window) {
+            Log.write("fixating on the whole window", category: "Pet")
+            anchor = CGPoint(x: frame.midX, y: frame.minY)
+            prompt = idlePrompt()
+        } else {
+            return false
+        }
 
         do {
-            let response = try await brain.respond(to: elementPrompt(for: element))
+            let response = try await brain.respond(to: prompt)
             Log.write("said: \(response)", category: "Pet")
-            let anchor = CGPoint(x: element.frame.midX, y: element.frame.maxY)
             await ToastPanel.show(message: response, for: 4.0, anchor: anchor)
             return true
         } catch {

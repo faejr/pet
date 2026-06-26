@@ -26,16 +26,51 @@ enum AccessibilityTree {
     /// Flatten the focused window of `app` into a list of interesting controls.
     /// Returns an empty list if we lack permission or find nothing worth saying.
     static func fetch(of app: NSRunningApplication?) -> [UIElement] {
-        guard let app else { return [] }
+        guard let window = focusedWindow(of: app) else { return [] }
+        return fetch(in: window)
+    }
 
+    /// The window the cat should peer into. Apps are inconsistent about which
+    /// window attribute they expose, so try the focused one, then the main one,
+    /// then just the first window — far more apps answer one of these than only
+    /// the focused-window attribute.
+    static func focusedWindow(of app: NSRunningApplication?) -> AXUIElement? {
+        guard let app else { return nil }
         let appElement = AXUIElementCreateApplication(app.processIdentifier)
-        var window: AnyObject?
-        guard AXUIElementCopyAttributeValue(
-            appElement, kAXFocusedWindowAttribute as CFString, &window
-        ) == .success, let window else { return [] }
-        let root = window as! AXUIElement
 
+        for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            var value: AnyObject?
+            if AXUIElementCopyAttributeValue(
+                appElement, attribute as CFString, &value
+            ) == .success, let value {
+                return (value as! AXUIElement)
+            }
+        }
+
+        var windows: AnyObject?
+        if AXUIElementCopyAttributeValue(
+            appElement, kAXWindowsAttribute as CFString, &windows
+        ) == .success, let list = windows as? [AXUIElement], let first = list.first {
+            return first
+        }
+
+        return nil
+    }
+
+    /// Structural and decorative roles that carry a label but aren't a thing the
+    /// cat could meaningfully bat at — containers, scrollers, the window itself.
+    /// Skipping these keeps the list full of actual controls and content.
+    private static let boringRoles: Set<String> = [
+        "Group", "SplitGroup", "Splitter", "ScrollArea", "ScrollBar",
+        "LayoutArea", "LayoutItem", "Toolbar", "TabGroup", "Outline", "List",
+        "Table", "Grid", "Unknown", "GenericElement", "ValueIndicator",
+        "BusyIndicator", "GrowArea", "Window", "Sheet", "Drawer",
+    ]
+
+    /// Flatten a window's accessibility tree into a list of interesting controls.
+    static func fetch(in root: AXUIElement) -> [UIElement] {
         var results: [UIElement] = []
+        var seen: Set<String> = []
         var queue: [AXUIElement] = [root]
         var visited = 0
 
@@ -44,19 +79,29 @@ enum AccessibilityTree {
         while !queue.isEmpty, visited < visitBudget, results.count < maxElements {
             let element = queue.removeFirst()
             visited += 1
-
-            if let candidate = describe(element, index: results.count) {
-                results.append(candidate)
-            }
             queue.append(contentsOf: children(of: element))
+
+            guard let candidate = describe(element, index: results.count) else { continue }
+
+            // Collapse duplicates: a toolbar of identical "More" buttons or a
+            // list of repeated labels should take one slot, not crowd out variety.
+            let key = "\(candidate.role)|\(candidate.label.lowercased())"
+            guard seen.insert(key).inserted else { continue }
+
+            results.append(candidate)
         }
 
         return results
     }
 
-    /// Turn an element into a `UIElement` if it's worth talking about: it has a
-    /// readable label and a sane on-screen frame. Otherwise nil.
+    /// Turn an element into a `UIElement` if it's worth talking about: an actual
+    /// control or piece of content with a readable label and a sane on-screen
+    /// frame. Otherwise nil.
     private static func describe(_ element: AXUIElement, index: Int) -> UIElement? {
+        let role = (string(element, kAXRoleAttribute) ?? "AXUnknown")
+            .replacingOccurrences(of: "AX", with: "")
+        guard !boringRoles.contains(role) else { return nil }
+
         guard let label = label(of: element), !label.isEmpty else { return nil }
         guard let frame = frame(of: element) else { return nil }
 
@@ -65,14 +110,16 @@ enum AccessibilityTree {
         guard frame.width > 4, frame.height > 4 else { return nil }
         guard frame.width < 2000 || frame.height < 1200 else { return nil }
 
-        let role = (string(element, kAXRoleAttribute) ?? "AXUnknown")
-            .replacingOccurrences(of: "AX", with: "")
-
         // One-line labels only; collapse and trim so the menu stays compact.
         let clean = label
             .replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean.count <= 120 else { return nil }
+
+        // Drop trivial labels — a stray bullet or single glyph gives the cat
+        // nothing to react to. Require something alphanumeric to chew on.
+        guard clean.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
+        guard clean.count >= 2 else { return nil }
 
         return UIElement(index: index, role: role, label: clean, frame: frame)
     }
@@ -103,7 +150,7 @@ enum AccessibilityTree {
     }
 
     /// The element's on-screen frame, reading the AX position and size values.
-    private static func frame(of element: AXUIElement) -> CGRect? {
+    static func frame(of element: AXUIElement) -> CGRect? {
         var posValue: AnyObject?
         var sizeValue: AnyObject?
         guard AXUIElementCopyAttributeValue(

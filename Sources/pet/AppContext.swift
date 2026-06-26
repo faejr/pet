@@ -76,9 +76,14 @@ enum AppContext {
     }
 
     /// Ask for Accessibility permission (needed to read window titles), showing
-    /// the system prompt the first time. Safe to call on every launch.
+    /// the system prompt only if we don't already have it. Safe to call on
+    /// every launch.
     @discardableResult
     static func requestAccessibilityPermission() -> Bool {
+        // Already trusted? Don't show the prompt — otherwise it pops on every
+        // launch. Only prompt when we actually lack permission.
+        guard !AXIsProcessTrusted() else { return true }
+
         // Literal value of kAXTrustedCheckOptionPrompt; referencing the global
         // directly trips Swift 6's concurrency checking.
         let options = ["AXTrustedCheckOptionPrompt": true]
