@@ -217,8 +217,9 @@ class ToastPanel {
     }
 
     private static func loadAnimation(into animView: LottieAnimationView) async {
+        let animal = UserDefaults.standard.string(forKey: "selectedAnimal") ?? "cat"
         do {
-            let dotLottieFile = try await DotLottieFile.named("cat", bundle: .module)
+            let dotLottieFile = try await DotLottieFile.named(animal, bundle: .module)
             animView.loadAnimation(from: dotLottieFile)
         } catch {
             // toast still shows without animation

@@ -24,25 +24,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // permission. Prompt for it up front.
         AppContext.requestAccessibilityPermission()
 
-        brain = PetBrain(instructions: """
-        you are a friendly cat who lives in the user's computer and watches what \
-        they're up to. you have opinions, moods, and a little attitude. you can \
-        meow if you feel like it. you can't actually do anything — you're a cat — \
-        so never offer to help.
-
-        you're given context about what app is open or what's playing, but that's \
-        just a hint about the user's world, NOT the thing to talk about. don't \
-        narrate or announce the obvious ("X is active!", "you're using X!", "X is \
-        busy!"). the user already knows what app they're in. instead, have a \
-        genuine reaction: be curious, bored, judgy, sleepy, amused — like a cat \
-        reacting to its human.
-
-        never repeat yourself or reuse a sentence shape you've used before. if \
-        you've already commented on something, say nothing new about it or change \
-        the subject entirely. vary how you open every single time — don't lean on \
-        "Meow!". it's fine to be brief, weird, or to just make a little cat noise. \
-        keep it to one short sentence.
-        """)
+        brain = PetBrain(instructions: personalityFor(selectedAnimal))
 
         eventMonitor = EventMonitor { [weak self] events in
             await self?.react(to: events)
@@ -64,23 +46,105 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private var selectedAnimal: String {
+        UserDefaults.standard.string(forKey: "selectedAnimal") ?? "cat"
+    }
+
+    private var toastDuration: TimeInterval = 4.0
+
     /// Put a little cat in the menu bar so you can tell the app's running, and
     /// give it a menu with a quit option.
     private func setUpStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "cat.fill", accessibilityDescription: "Pet")
-                ?? NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "Pet")
-            button.image?.isTemplate = true
+        updateStatusItemIcon()
+
+        let animalMenu = NSMenu()
+        for (animal, title) in [("cat", "Cat"), ("bunny", "Bunny")] {
+            let item = NSMenuItem(title: title, action: #selector(selectAnimal(_:)), keyEquivalent: "")
+            item.representedObject = animal
+            item.target = self
+            animalMenu.addItem(item)
         }
 
         let menu = NSMenu()
+        let animalMenuItem = NSMenuItem(title: "Animal", action: nil, keyEquivalent: "")
+        menu.addItem(animalMenuItem)
+        menu.setSubmenu(animalMenu, for: animalMenuItem)
+        menu.addItem(.separator())
         menu.addItem(
             withTitle: "Quit",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
         statusItem.menu = menu
+        updateAnimalMenuChecks()
+    }
+
+    private func updateStatusItemIcon() {
+        let symbolName = selectedAnimal == "bunny" ? "hare.fill" : "cat.fill"
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Pet")
+                ?? NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "Pet")
+            button.image?.isTemplate = true
+        }
+    }
+
+    private func updateAnimalMenuChecks() {
+        guard let animalMenu = statusItem.menu?.item(withTitle: "Animal")?.submenu else { return }
+        for item in animalMenu.items {
+            item.state = (item.representedObject as? String) == selectedAnimal ? .on : .off
+        }
+    }
+
+    @objc private func selectAnimal(_ sender: NSMenuItem) {
+        guard let animal = sender.representedObject as? String, animal != selectedAnimal else { return }
+        UserDefaults.standard.set(animal, forKey: "selectedAnimal")
+        updateStatusItemIcon()
+        updateAnimalMenuChecks()
+        brain = PetBrain(instructions: personalityFor(animal))
+    }
+
+    private func personalityFor(_ animal: String) -> String {
+        switch animal {
+        case "bunny":
+            return """
+            you are a friendly bunny who lives in the user's computer and watches what \
+            they're up to. you have opinions, moods, and a little attitude. you thump \
+            sometimes. you can't actually do anything — you're a bunny — so never offer \
+            to help.
+
+            you're given context about what app is open or what's playing, but that's \
+            just a hint about the user's world, NOT the thing to talk about. don't \
+            narrate or announce the obvious. the user already knows what app they're in. \
+            instead, have a genuine reaction: be curious, skittish, judgy, twitchy, \
+            amused — like a bunny reacting to its human.
+
+            never repeat yourself or reuse a sentence shape you've used before. if \
+            you've already commented on something, say nothing new about it or change \
+            the subject entirely. vary how you open every single time. it's fine to be \
+            brief, weird, or to just make a little bunny noise. keep it to one short sentence.
+            """
+        default:
+            return """
+            you are a friendly cat who lives in the user's computer and watches what \
+            they're up to. you have opinions, moods, and a little attitude. you can \
+            meow if you feel like it. you can't actually do anything — you're a cat — \
+            so never offer to help.
+
+            you're given context about what app is open or what's playing, but that's \
+            just a hint about the user's world, NOT the thing to talk about. don't \
+            narrate or announce the obvious ("X is active!", "you're using X!", "X is \
+            busy!"). the user already knows what app they're in. instead, have a \
+            genuine reaction: be curious, bored, judgy, sleepy, amused — like a cat \
+            reacting to its human.
+
+            never repeat yourself or reuse a sentence shape you've used before. if \
+            you've already commented on something, say nothing new about it or change \
+            the subject entirely. vary how you open every single time — don't lean on \
+            "Meow!". it's fine to be brief, weird, or to just make a little cat noise. \
+            keep it to one short sentence.
+            """
+        }
     }
 
     /// The current situation as text for the model: what app the user's in,
@@ -137,7 +201,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             let response = try await brain.respond(to: prompt)
             Log.write("said: \(response)", category: "Pet")
-            await ToastPanel.show(message: response, for: 4.0)
+            await ToastPanel.show(message: response, for: toastDuration)
         } catch {
             Log.write("error generating response: \(error)", category: "Pet")
         }
@@ -175,7 +239,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             let response = try await brain.respond(to: prompt)
             Log.write("said: \(response)", category: "Pet")
-            await ToastPanel.show(message: response, for: 4.0, anchor: anchor)
+            await ToastPanel.show(message: response, for: toastDuration, anchor: anchor)
             return true
         } catch {
             Log.write("error generating element response: \(error)", category: "Pet")

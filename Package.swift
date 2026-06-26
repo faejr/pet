@@ -15,6 +15,7 @@ let package = Package(
             ],
             resources: [
                 .copy("Resources/cat.lottie"),
+                .copy("Resources/bunny.lottie"),
             ],
             linkerSettings: [
                 .linkedFramework("FoundationModels"),

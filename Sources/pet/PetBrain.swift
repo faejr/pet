@@ -28,18 +28,29 @@ final class PetBrain {
     }
 
     /// Respond to a prompt with a fresh session seeded from recent replies.
+    /// If the combined context is too large, retries with fewer history items.
     func respond(to prompt: String) async throws -> String {
-        let session = makeSession()
-        let reply = try await session.respond(to: prompt).content
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        history.append(reply)
-        return reply
+        var limit = min(contextSize, history.count)
+        while true {
+            let session = makeSession(limit: limit)
+            do {
+                let reply = try await session.respond(to: prompt).content
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                history.append(reply)
+                return reply
+            } catch let e as LanguageModelSession.GenerationError {
+                if case .exceededContextWindowSize = e, limit > 0 {
+                    limit -= 1
+                } else {
+                    throw e
+                }
+            }
+        }
     }
 
-    /// A new session carrying the personality plus the last few replies, so the
-    /// pet remembers what it just said.
-    private func makeSession() -> LanguageModelSession {
-        let context = history.suffix(contextSize)
+    /// A new session carrying the personality plus the last `limit` replies.
+    private func makeSession(limit: Int) -> LanguageModelSession {
+        let context = history.suffix(limit)
         guard !context.isEmpty else {
             return LanguageModelSession(instructions: instructions)
         }
